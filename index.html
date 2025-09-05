@@ -1,0 +1,332 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Snake Chase</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>👀</text></svg>">
+    <style>
+        body {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            height: 100vh;
+            margin: 0;
+            background: linear-gradient(135deg, #74ebd5, #acb6e5);
+            font-family: 'Arial', sans-serif;
+        }
+        canvas {
+            border: 4px solid #333;
+            border-radius: 10px;
+            box-shadow: 0 0 20px rgba(0,0,0,0.3);
+            background-color: #fff;
+        }
+        #ui {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            margin-bottom: 15px;
+        }
+        #title {
+            font-size: 36px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            background: rgba(0,0,0,0.7);
+            padding: 10px 20px;
+            border-radius: 8px;
+            margin: 5px;
+        }
+        #score, #gameOver {
+            font-size: 28px;
+            font-weight: bold;
+            color: #fff;
+            text-shadow: 2px 2px 4px rgba(0,0,0,0.5);
+            background: rgba(0,0,0,0.7);
+            padding: 10px 20px;
+            border-radius: 8px;
+            margin: 5px;
+        }
+        #gameOver {
+            display: none;
+            position: absolute;
+            top: 50%;
+            left: 50%;
+            transform: translate(-50%, -50%);
+            text-align: center;
+        }
+        #invincibilityTimer {
+            font-size: 20px;
+            color: #ffd700;
+            text-shadow: 1px 1px 2px rgba(0,0,0,0.5);
+            display: none;
+        }
+    </style>
+</head>
+<body>
+    <div id="ui">
+        <div id="title">Snake Chase</div>
+        <div id="score">Score: 0</div>
+        <div id="invincibilityTimer">Invincibility: 0s</div>
+        <div id="gameOver">Game Over!<br>Score: <span id="finalScore">0</span><br>Press R to Restart</div>
+    </div>
+    <canvas id="gameCanvas" width="400" height="400"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const gridSize = 20;
+        const tileCount = canvas.width / gridSize;
+        let snake = [{ x: 10, y: 10 }]; // Player snake
+        let enemySnake = [{ x: 5, y: 5 }]; // Enemy snake
+        let food = { x: 15, y: 15, type: 'apple' };
+        let obstacles = [];
+        let dx = 0;
+        let dy = 0;
+        let score = 0;
+        let particles = [];
+        let frameCount = 0;
+        let invincibilityTimer = 0;
+        const foodTypes = [
+            { type: 'apple', emoji: '🍎', points: 10 },
+            { type: 'grapes', emoji: '🍇', points: 15 },
+            { type: 'cherry', emoji: '🍒', points: 20 },
+            { type: 'golden', emoji: '🌟', points: 50 } // Golden apple for invincibility
+        ];
+        let gameLoop;
+
+        function drawGame() {
+            // Draw gradient background
+            const gradient = ctx.createLinearGradient(0, 0, canvas.width, canvas.height);
+            gradient.addColorStop(0, '#e0f7fa');
+            gradient.addColorStop(1, '#b2ebf2');
+            ctx.fillStyle = gradient;
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            // Draw grid overlay
+            ctx.strokeStyle = 'rgba(0, 0, 0, 0.1)';
+            for (let x = 0; x <= canvas.width; x += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(x, 0);
+                ctx.lineTo(x, canvas.height);
+                ctx.stroke();
+            }
+            for (let y = 0; y <= canvas.height; y += gridSize) {
+                ctx.beginPath();
+                ctx.moveTo(0, y);
+                ctx.lineTo(canvas.width, y);
+                ctx.stroke();
+            }
+
+            // Move player snake
+            const head = { x: snake[0].x + dx, y: snake[0].y + dy };
+            snake.unshift(head);
+
+            // Check if player ate food
+            let ateFood = false;
+            if (head.x === food.x && head.y === food.y) {
+                const foodData = foodTypes.find(f => f.type === food.type);
+                score += foodData.points;
+                document.getElementById('score').textContent = `Score: ${score}`;
+                createParticles(head.x * gridSize, head.y * gridSize);
+                if (food.type === 'golden') {
+                    invincibilityTimer = 60; // 6 seconds at 10fps (150ms interval)
+                    document.getElementById('invincibilityTimer').style.display = 'block';
+                }
+                generateFood();
+                ateFood = true;
+            } else {
+                snake.pop();
+            }
+
+            // Update invincibility timer
+            if (invincibilityTimer > 0) {
+                invincibilityTimer--;
+                document.getElementById('invincibilityTimer').textContent = `Invincibility: ${Math.ceil(invincibilityTimer / 10)}s`;
+                if (invincibilityTimer <= 0) {
+                    document.getElementById('invincibilityTimer').style.display = 'none';
+                }
+            }
+
+            // Move enemy snake every 3 frames
+            if (frameCount % 3 === 0) {
+                moveEnemySnake();
+            }
+            frameCount++;
+
+            // Draw obstacles
+            ctx.font = '20px Arial';
+            obstacles.forEach(obstacle => {
+                ctx.fillText('🪨', obstacle.x * gridSize, obstacle.y * gridSize + 16);
+            });
+
+            // Draw player snake
+            snake.forEach((segment, index) => {
+                if (index === 0) {
+                    ctx.font = '20px Arial';
+                    ctx.fillText('👀', segment.x * gridSize, segment.y * gridSize + 16);
+                } else {
+                    ctx.fillStyle = invincibilityTimer > 0 ? 'hsl(60, 70%, 50%)' : `hsl(${200 + index * 5}, 70%, 50%)`; // Yellow when invincible
+                    ctx.fillRect(segment.x * gridSize, segment.y * gridSize, gridSize - 2, gridSize - 2);
+                }
+            });
+
+            // Draw enemy snake
+            enemySnake.forEach((segment, index) => {
+                if (index === 0) {
+                    ctx.font = '20px Arial';
+                    ctx.fillText('😈', segment.x * gridSize, segment.y * gridSize + 16);
+                } else {
+                    ctx.fillStyle = `hsl(${0 + index * 5}, 70%, 50%)`; // Red body
+                    ctx.fillRect(segment.x * gridSize, segment.y * gridSize, gridSize - 2, gridSize - 2);
+                }
+            });
+
+            // Draw food
+            const foodData = foodTypes.find(f => f.type === food.type);
+            ctx.font = '20px Arial';
+            ctx.fillText(foodData.emoji, food.x * gridSize, food.y * gridSize + 16);
+
+            // Draw particles
+            particles = particles.filter(p => p.life > 0);
+            particles.forEach(p => {
+                ctx.fillStyle = `rgba(255, 255, 0, ${p.life / 20})`;
+                ctx.fillRect(p.x, p.y, 5, 5);
+                p.x += p.vx;
+                p.y += p.vy;
+                p.life--;
+            });
+
+            // Check for collisions
+            if (
+                (head.x < 0 || head.x >= tileCount || head.y < 0 || head.y >= tileCount || // Wall collision
+                snake.slice(1).some(segment => segment.x === head.x && segment.y === head.y) || // Self collision
+                (!invincibilityTimer && obstacles.some(obstacle => obstacle.x === head.x && obstacle.y === head.y)) || // Obstacle collision
+                (!invincibilityTimer && enemySnake.some(segment => segment.x === head.x && segment.y === head.y))) // Enemy collision
+            ) {
+                clearInterval(gameLoop);
+                document.getElementById('finalScore').textContent = score;
+                document.getElementById('gameOver').style.display = 'block';
+            }
+        }
+
+        function moveEnemySnake() {
+            const playerHead = snake[0];
+            const enemyHead = enemySnake[0];
+            let newHead = { x: enemyHead.x, y: enemyHead.y };
+
+            // Chase player, avoiding obstacles and self
+            if (playerHead.x > enemyHead.x && !enemySnake.some(s => s.x === enemyHead.x + 1 && s.y === enemyHead.y) &&
+                !obstacles.some(o => o.x === enemyHead.x + 1 && o.y === enemyHead.y)) {
+                newHead.x++;
+            } else if (playerHead.x < enemyHead.x && !enemySnake.some(s => s.x === enemyHead.x - 1 && s.y === enemyHead.y) &&
+                !obstacles.some(o => o.x === enemyHead.x - 1 && o.y === enemyHead.y)) {
+                newHead.x--;
+            } else if (playerHead.y > enemyHead.y && !enemySnake.some(s => s.x === enemyHead.x && s.y === enemyHead.y + 1) &&
+                !obstacles.some(o => o.x === enemyHead.x && o.y === enemyHead.y + 1)) {
+                newHead.y++;
+            } else if (playerHead.y < enemyHead.y && !enemySnake.some(s => s.x === enemyHead.x && s.y === enemyHead.y - 1) &&
+                !obstacles.some(o => o.x === enemyHead.x && o.y === enemyHead.y - 1)) {
+                newHead.y--;
+            }
+
+            enemySnake.unshift(newHead);
+            if (Math.random() < 0.1) {
+                generateFood();
+            } else {
+                enemySnake.pop();
+            }
+        }
+
+        function generateFood() {
+            food.x = Math.floor(Math.random() * tileCount);
+            food.y = Math.floor(Math.random() * tileCount);
+            food.type = Math.random() < 0.1 ? 'golden' : foodTypes[Math.floor(Math.random() * 3)].type; // 10% chance for golden apple
+            if (
+                snake.some(segment => segment.x === food.x && segment.y === food.y) ||
+                enemySnake.some(segment => segment.x === food.x && segment.y === food.y) ||
+                obstacles.some(obstacle => obstacle.x === food.x && obstacle.y === food.y)
+            ) {
+                generateFood();
+            }
+        }
+
+        function generateObstacles() {
+            obstacles = [];
+            const obstacleCount = 5; // Fixed number for consistency
+            for (let i = 0; i < obstacleCount; i++) {
+                let obstacle;
+                do {
+                    obstacle = {
+                        x: Math.floor(Math.random() * tileCount),
+                        y: Math.floor(Math.random() * tileCount)
+                    };
+                } while (
+                    snake.some(segment => segment.x === obstacle.x && segment.y === obstacle.y) ||
+                    enemySnake.some(segment => segment.x === obstacle.x && segment.y === obstacle.y) ||
+                    (obstacle.x === food.x && obstacle.y === food.y) ||
+                    obstacles.some(o => o.x === obstacle.x && o.y === obstacle.y)
+                );
+                obstacles.push(obstacle);
+            }
+        }
+
+        function createParticles(x, y) {
+            for (let i = 0; i < 10; i++) {
+                particles.push({
+                    x: x + gridSize / 2,
+                    y: y + gridSize / 2,
+                    vx: (Math.random() - 0.5) * 4,
+                    vy: (Math.random() - 0.5) * 4,
+                    life: 20
+                });
+            }
+        }
+
+        function resetGame() {
+            snake = [{ x: 10, y: 10 }];
+            enemySnake = [{ x: 5, y: 5 }];
+            food = { x: 15, y: 15, type: 'apple' };
+            dx = 0;
+            dy = 0;
+            score = 0;
+            particles = [];
+            frameCount = 0;
+            invincibilityTimer = 0;
+            document.getElementById('score').textContent = `Score: ${score}`;
+            document.getElementById('invincibilityTimer').style.display = 'none';
+            document.getElementById('gameOver').style.display = 'none';
+            generateObstacles();
+            clearInterval(gameLoop);
+            gameLoop = setInterval(drawGame, 150); // Slower speed
+        }
+
+        document.addEventListener('keydown', (e) => {
+            switch (e.key) {
+                case 'ArrowUp':
+                    if (dy === 0) { dx = 0; dy = -1; }
+                    break;
+                case 'ArrowDown':
+                    if (dy === 0) { dx = 0; dy = 1; }
+                    break;
+                case 'ArrowLeft':
+                    if (dx === 0) { dx = -1; dy = 0; }
+                    break;
+                case 'ArrowRight':
+                    if (dx === 0) { dx = 1; dy = 0; }
+                    break;
+                case 'r':
+                case 'R':
+                    if (document.getElementById('gameOver').style.display === 'block') {
+                        resetGame();
+                    }
+                    break;
+            }
+        });
+
+        // Start the game
+        resetGame();
+    </script>
+</body>
+</html>
